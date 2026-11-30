@@ -52,11 +52,20 @@ class OrderStore:
                          order.proof_id, order.register_id, order.started))
 
 
-def create_order(db, request: ReleaseRequest, register_id: str) -> PrintOrder:
+def create_order(db, request: ReleaseRequest, register_id: str | None) -> PrintOrder:
     order = PrintOrder('O-' + request.request_id, request.request_id, request.edition_id,
-                       request.proof_id, register_id, False)
+                       request.proof_id, register_id or '', False)
     OrderStore(db).add(order)
     return order
+
+
+def publish_register(db, order_id: str, register_id: str) -> None:
+    """Fix the published register of a not-yet-started order at actual start."""
+    result = db.execute(
+        'UPDATE print_orders SET register_id = ? WHERE order_id = ? AND started = 0',
+        (register_id, order_id))
+    if result.rowcount != 1:
+        raise RuntimeError('expected exactly one unstarted order to publish')
 
 
 def mark_order_started(db, order_id: str) -> None:

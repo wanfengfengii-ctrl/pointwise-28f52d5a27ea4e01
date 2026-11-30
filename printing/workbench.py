@@ -22,6 +22,7 @@ from printing.completion import CompletionStore, finish_print
 from printing.handover import read_handover
 from printing.receipts import ReceiptStore
 from printing.start import confirm_start
+from release.archive import ArchiveStore
 from release.issue import issue_order
 from release.orders import OrderStore
 from release.requests import RequestStore
@@ -34,7 +35,8 @@ from trials.record import TrialStore, record_trial
 
 SAMPLES = Path(__file__).resolve().parents[1] / 'samples'
 STORES = (RevisionStore, EditionStore, PaperStore, RegisterStore, ProofStore,
-          TrialStore, VoidStore, RequestStore, OrderStore, ReceiptStore, CompletionStore)
+          TrialStore, VoidStore, RequestStore, OrderStore, ArchiveStore, ReceiptStore,
+          CompletionStore)
 POST_ROUTES = {
     '/faces': register_face,
     '/papers': register_paper,
@@ -64,10 +66,19 @@ def load_sample():
     return json.loads((SAMPLES / 'references.json').read_text(encoding='utf-8'))
 
 
+def _migrate(db) -> None:
+    """Bring databases created before archive support up to the current schema."""
+    columns = {row[1] for row in db.execute('PRAGMA table_info(release_requests)')}
+    if 'archive' not in columns:
+        db.execute('ALTER TABLE release_requests ADD COLUMN archive INTEGER NOT NULL DEFAULT 0 '
+                   'CHECK (archive IN (0, 1))')
+
+
 def initialize_workbench(database, sample=None) -> str | None:
     with transaction(database, write=True) as db:
         for store in STORES:
             db.execute(store.schema)
+        _migrate(db)
         db.execute('''CREATE TABLE IF NOT EXISTS sample_import (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1), version TEXT NOT NULL
         )''')

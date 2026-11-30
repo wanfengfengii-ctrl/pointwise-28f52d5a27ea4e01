@@ -33,7 +33,7 @@ POST 使用 `Content-Type: application/json` 和 JSON 对象。字段为必填�
 | POST `/proof` | `edition_id`, `paper_id`, `table_id` | `proof_id`、逐档 `settings`、`limits`、`common_registers` 及 `reasons` |
 | POST `/trial` | `proof_id`, `trial_id`, `face_id`, `register_id`, `left_mm`, `right_mm` | 实试条件 `condition` 和原实测 `result`，含 `passed` 及原因 |
 | POST `/void` | `trial_id`, `reason` | 按号保存的废样事实 |
-| POST `/release` | `request_id`, `edition_id`, `proof_id` | `pending` 或 `released`，放行后随 `order` 公布档 |
+| POST `/release` | `request_id`, `edition_id`, `proof_id`；可选 `archive` | `pending` 或 `released`，放行后随 `order` 公布档 |
 | POST `/start` | `order_id`, `confirmation_id` | `recheck_required` 或 `started`；成功时含 `receipt` |
 | POST `/finish` | `start_id`, `good_count`, `waste_count` | 封存的合格与废印张数 |
 | GET `/receipt?id=…` | 印单号 | `released`、`recheck_required`、`started` 或 `completed`，附当前适用的印单、回执、完工记录 |
@@ -51,6 +51,16 @@ POST 使用 `Content-Type: application/json` 和 JSON 对象。字段为必填�
 
 已公布的档固定。开印与作废共用 SQLite 写提交边界。原档不足时按原单须复验，补齐原档后可重办。开印从各面有效样张里按试印号选首笔，同时保存实际档及两笔出处。相同确认号重领签存回执，其他确认不能再次开印。已签存回执在后续废样后原样读回。完工要求已有开印，两项张数均为非负整数；相同张数重报读回，冲突重报被拒绝。
 
+## 留样印单（`archive`）
+
+`POST /release` 的可选布尔字段 `archive` 为 `true` 时办理留样，省略或 `false` 按普通单办理，旧申请视为普通申请。申请号同时绑定版号、校样号和留样意图，同号改参返回 400。留样单与普通单互不占用：普通单仍按原「合格未作废样张」规则各自测量，留样独占只在留样单之间生效。
+
+留样单的样张占用可一直保留到实际开印：申请时只要当前全部可开印留样单还能各配一对不同的正反样就首次放行，否则 `pending`，补样后可用原申请号、原参数续办。每单一对正反样，样张不可跨单复用。已实际开印的留样单继续占用其两张原样，作废、补样或完工都不解占、不改首执；因此已完工的样张也不能再封给新留样单。
+
+当已放行、未实际开印的留样单无法全部保住时，全坊统一采用「优先保先放行单」口径：按首次成功放行的提交顺序逐单累积，能配齐则保留，第一处配不齐的较晚单转 `recheck_required`。`GET /receipt` 按此显示 `released` 或 `recheck_required`，作废、补样后重新判定。
+
+`POST /start` 仍用 `order_id` 和 `confirmation_id`。须复验的留样单返回 `recheck_required` 及空 `receipt`；成功时沿首执的 `register_id`、`front_trial_id`、`back_trial_id` 记录实际档与两张原样，档位在此时才固定，且所选一对原样须让其余仍受保的留样单仍能配齐。任一可开印单都可先办；原确认号复领读到同一首执。
+
 ## 回归覆盖
 
-`tests/test_preparation.py` 核对反面坐标、边界等号、空交集、冻结拒绝及旧稿。`tests/test_proof.py` 核对实测、实际档、单笔作废、异档待验和换稿复用。`tests/test_printing.py` 核对原档复验、同档替换、作废与开印的提交顺序及完工。初始化和重启另有业务回归。部分用例在业务断言之后输出可关联输入、实测和下游结果的 `POINTWISE_SCENARIO` 行。
+`tests/test_preparation.py` 核对反面坐标、边界等号、空交集、冻结拒绝及旧稿。`tests/test_proof.py` 核对实测、实际档、单笔作废、异档待验和换稿复用。`tests/test_printing.py` 核对原档复验、同档替换、作废与开印的提交顺序及完工。`tests/test_archive.py` 核对两档甲单、两池各损一张、先放行单口径、跨单独占及旧库升级。初始化和重启另有业务回归。部分用例在业务断言之后输出可关联输入、实测和下游结果的 `POINTWISE_SCENARIO` 行。
